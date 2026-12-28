@@ -1,0 +1,16 @@
+*.pyc
+__pycache__/
+.pytest_cache/
+.hypothesis/
+.venv/
+.env*
+!.env.example
+*.db*
+*.sqlite*
+state/
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+*.log
+next-env.d.ts
