@@ -1,8 +1,10 @@
 """ParcelPause local workbench. Network actions occur only for configured integrations."""
+
 import asyncio
+import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-import os
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
@@ -14,9 +16,18 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from parcel.agents import LocalContext, candidate, lesson_tests, now, solve
-from parcel.benchmark import benchmark
+from parcel.benchmark import benchmark, coverage_study, handoff
 from parcel.context import Meko, Planner, configured
-from parcel.provider import Carrier, MESSAGES, ROUTES, SCENARIOS, TOOLS, Scenario, Ticket, fixtures
+from parcel.provider import (
+    MESSAGES,
+    ROUTES,
+    SCENARIOS,
+    TOOLS,
+    Carrier,
+    Scenario,
+    Ticket,
+    fixtures,
+)
 from parcel.store import Store
 
 load_dotenv()
@@ -27,7 +38,9 @@ lock = Lock()
 class TwinRequest(BaseModel):
     left: Scenario = "lost"
     right: Scenario = "failed"
-    request_id: str = Field(default_factory=lambda: uuid4().hex, pattern="^[a-zA-Z0-9-]{8,60}$")
+    request_id: str = Field(
+        default_factory=lambda: uuid4().hex, pattern="^[a-zA-Z0-9-]{8,60}$"
+    )
 
 
 class TeachRequest(BaseModel):
@@ -37,15 +50,19 @@ class TeachRequest(BaseModel):
 
 
 def lessons(data):
-    return {item["carrier"]: item for item in data.all("lessons") if item["state"] == "active"}
+    return {
+        item["carrier"]: item
+        for item in data.all("lessons")
+        if item["state"] == "active"
+    }
 
 
 def draft(data, carrier, tool, source):
     library = [x for x in data.all("lessons") if x["carrier"] == carrier]
     if any(x["state"] == "pending" for x in library):
         raise HTTPException(409, "Review the existing proposal for this carrier first.")
-    item = candidate(carrier, tool, source, len(library)+1)
-    item.update(stamp="PP-"+uuid4().hex[:16], tests=lesson_tests(item))
+    item = candidate(carrier, tool, source, len(library) + 1)
+    item.update(stamp="PP-" + uuid4().hex[:16], tests=lesson_tests(item))
     data.put("lessons", item["id"], item)
     return item
 
@@ -65,10 +82,20 @@ def create_app(store=None, context=None):
         available = {lesson["id"] for lesson in lessons(data).values()}
         for run in runs:
             if run["lesson"] and run["lesson"] not in available:
-                raise HTTPException(409, "The lesson changed during review. Run the case again.")
+                raise HTTPException(
+                    409, "The lesson changed during review. Run the case again."
+                )
             data.put("decisions", run["id"], run)
-            data.put("ledger", run["ticket"]["id"], dict(labels=run["labels"], action=run["action"],
-                                                         evidence=run["evidence"], decision=run["id"]))
+            data.put(
+                "ledger",
+                run["ticket"]["id"],
+                dict(
+                    labels=run["labels"],
+                    action=run["action"],
+                    evidence=run["evidence"],
+                    decision=run["id"],
+                ),
+            )
 
     def compare(pair):
         with lock:
@@ -76,14 +103,34 @@ def create_app(store=None, context=None):
                 cached = data.get("pairs", pair.request_id)
                 if cached:
                     if cached["choices"] != [pair.left, pair.right]:
-                        raise HTTPException(409, "Use a new request ID for different cases.")
+                        raise HTTPException(
+                            409, "Use a new request ID for different cases."
+                        )
                     return cached
                 active = lessons(data)
-            prefix = pair.request_id[:8]
-            runs = [execute(Ticket(f"T-{prefix}-{letter}", "Northstar", MESSAGES[0]),
-                            scenario, agent, active)
-                    for letter, scenario, agent in [("A", pair.left, "Atlas"), ("B", pair.right, "Nova")]]
-            result = dict(id=pair.request_id, created=now(), runs=runs, choices=[pair.left, pair.right])
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                jobs = [
+                    pool.submit(
+                        execute,
+                        Ticket(
+                            f"T-{pair.request_id}-{letter}", "Northstar", MESSAGES[0]
+                        ),
+                        scenario,
+                        agent,
+                        active,
+                    )
+                    for letter, scenario, agent in [
+                        ("A", pair.left, "Atlas"),
+                        ("B", pair.right, "Nova"),
+                    ]
+                ]
+                runs = [job.result() for job in jobs]
+            result = dict(
+                id=pair.request_id,
+                created=now(),
+                runs=runs,
+                choices=[pair.left, pair.right],
+            )
             with db.transaction(write=True) as data:
                 existing = data.get("pairs", pair.request_id)
                 if existing:
@@ -99,10 +146,14 @@ def create_app(store=None, context=None):
             meta = data.get("control", "setup")
             target = provider.pack if live else "local"
             if meta and meta["target"] != target:
-                raise RuntimeError("Choose a fresh ParcelPause database for this datapack.")
+                raise RuntimeError(
+                    "Choose a fresh ParcelPause database for this datapack."
+                )
             if not meta:
                 data.put("control", "setup", {"target": target})
-                seed = draft(data, "Northstar", "transaction", "Sample specialist review")
+                seed = draft(
+                    data, "Northstar", "transaction", "Sample specialist review"
+                )
                 if not live:
                     seed.update(state="active", approved=now())
                     data.put("lessons", seed["id"], seed)
@@ -115,14 +166,24 @@ def create_app(store=None, context=None):
 
     @api.middleware("http")
     async def browser_writes(request: Request, call_next):
-        if request.method == "POST" and request.headers.get("sec-fetch-site") == "cross-site":
-            return JSONResponse({"detail": "Cross-site requests are disabled."}, status_code=403)
+        if (
+            request.method == "POST"
+            and request.headers.get("sec-fetch-site") == "cross-site"
+        ):
+            return JSONResponse(
+                {"detail": "Cross-site requests are disabled."}, status_code=403
+            )
         return await call_next(request)
 
     @api.exception_handler(Exception)
     async def connection_error(request, exc):
-        return JSONResponse({"detail": "Operation failed. Check the database, credentials and connection, then retry.",
-                             "type": type(exc).__name__}, status_code=502)
+        return JSONResponse(
+            {
+                "detail": "Operation failed. Check the database, credentials and connection, then retry.",
+                "type": type(exc).__name__,
+            },
+            status_code=502,
+        )
 
     @api.get("/api/state")
     def state():
@@ -130,15 +191,29 @@ def create_app(store=None, context=None):
             latest = data.get("control", "latest")
             pair = data.get("pairs", latest["key"]) if latest else None
             library = data.all("lessons")
-            history = sorted(data.all("decisions"), key=lambda r: r["created"], reverse=True)
+            history = sorted(
+                data.all("decisions"), key=lambda r: r["created"], reverse=True
+            )
             done = {r["ticket"]["id"]: r["id"] for r in history}
-            return dict(pair=pair, library=library, history=history, reviews=data.all("reviews"),
-                        scenarios=SCENARIOS, tools=TOOLS, carriers=list(ROUTES),
-                        context=ctx.name, model=os.getenv("LLM_MODEL") or "gpt-4.1-mini"
-                        if isinstance(ctx, Planner) else "Rules",
-                        database="Postgres" if db.url else "SQLite",
-                        inbox=[{**asdict(t), "run": done.get(t.id)} for t, _ in tickets.values()],
-                        benchmark=data.get("control", "bench"))
+            return dict(
+                pair=pair,
+                library=library,
+                history=history,
+                reviews=data.all("reviews"),
+                scenarios=SCENARIOS,
+                tools=TOOLS,
+                carriers=list(ROUTES),
+                context=ctx.name,
+                model=os.getenv("LLM_MODEL") or "gpt-4.1-mini"
+                if isinstance(ctx, Planner)
+                else "Rules",
+                database="Postgres" if db.url else "SQLite",
+                inbox=[
+                    {**asdict(t), "run": done.get(t.id)} for t, _ in tickets.values()
+                ],
+                handoff=data.get("control", "handoff"),
+                benchmark=data.get("control", "bench"),
+            )
 
     @api.post("/api/twins")
     def twins(pair: TwinRequest):
@@ -161,9 +236,15 @@ def create_app(store=None, context=None):
                 if prior:
                     return data.get("decisions", prior["decision"])
                 commit(data, [run])
-                if run["tool"] and not run["lesson"] and run["action"] in ("retry", "recover"):
-                    if not any(x["carrier"] == ticket.carrier and x["state"] != "retired"
-                               for x in data.all("lessons")):
+                if (
+                    run["tool"]
+                    and not run["lesson"]
+                    and run["action"] in ("retry", "recover")
+                ):
+                    if not any(
+                        x["carrier"] == ticket.carrier and x["state"] != "retired"
+                        for x in data.all("lessons")
+                    ):
                         draft(data, ticket.carrier, run["tool"], ticket.id)
             return run
 
@@ -187,7 +268,9 @@ def create_app(store=None, context=None):
                 raise HTTPException(404, "Lesson not found")
             if operation == "approve" and item["state"] == "pending":
                 if not all(t["passed"] for t in lesson_tests(item)):
-                    raise HTTPException(409, "The proposed check failed the scenario tests.")
+                    raise HTTPException(
+                        409, "The proposed check failed the scenario tests."
+                    )
                 if live:
                     asyncio.run(provider.publish(item, item["tests"], checkpoint))
                 item.update(state="active", approved=now())
@@ -196,7 +279,9 @@ def create_app(store=None, context=None):
             elif operation == "reject" and item["state"] == "pending":
                 item["state"] = "rejected"
             else:
-                raise HTTPException(409, "Lesson state has changed. Refresh and try again.")
+                raise HTTPException(
+                    409, "Lesson state has changed. Refresh and try again."
+                )
             with db.transaction(write=True) as data:
                 old = lessons(data).get(item["carrier"])
                 if old and item["state"] in ("active", "retired"):
@@ -207,10 +292,23 @@ def create_app(store=None, context=None):
                             continue
                         # The recorded outcome is immutable. Re-evaluate only the need for follow-up.
                         entry = data.get("ledger", run["ticket"]["id"])
-                        settled = entry["labels"] == 1 and entry["action"] in ("recover", "retry")
-                        data.put("reviews", run["id"], dict(id=run["id"], lesson=old["id"],
-                                 ticket=run["ticket"]["id"], state="verified" if settled else "open",
-                                 reason="One label confirmed" if settled else "Transaction unresolved"))
+                        settled = entry["labels"] == 1 and entry["action"] in (
+                            "recover",
+                            "retry",
+                        )
+                        data.put(
+                            "reviews",
+                            run["id"],
+                            dict(
+                                id=run["id"],
+                                lesson=old["id"],
+                                ticket=run["ticket"]["id"],
+                                state="verified" if settled else "open",
+                                reason="One label confirmed"
+                                if settled
+                                else "Transaction unresolved",
+                            ),
+                        )
                 data.put("lessons", key, item)
             return item
 
@@ -224,6 +322,20 @@ def create_app(store=None, context=None):
             data.put("reviews", key, item)
             return item
 
+    @api.post("/api/handoff")
+    def transfer():
+        with lock:
+            with db.transaction() as data:
+                active = lessons(data)
+            if "Northstar" not in active:
+                raise HTTPException(
+                    409, "Approve a Northstar lesson before testing recall."
+                )
+            result = handoff(ctx, active)
+            with db.transaction(write=True) as data:
+                data.put("control", "handoff", result)
+            return result
+
     @api.post("/api/benchmark")
     def evaluate():
         if not lock.acquire(blocking=False):
@@ -231,8 +343,13 @@ def create_app(store=None, context=None):
         try:
             with db.transaction() as data:
                 active = lessons(data)
-            report = dict(metrics=benchmark(ctx, active), created=now(), context=ctx.name,
-                          versions=[x["id"] for x in active.values()])
+            report = dict(
+                metrics=benchmark(LocalContext(), active),
+                coverage=coverage_study(),
+                created=now(),
+                context="Local simulation",
+                versions=[x["id"] for x in active.values()],
+            )
             with db.transaction(write=True) as data:
                 data.put("control", "bench", report)
             return report

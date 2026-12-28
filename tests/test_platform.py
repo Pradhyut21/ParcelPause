@@ -3,12 +3,13 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from hypothesis import given, strategies as st
+from hypothesis import given
+from hypothesis import strategies as st
 
 from app import create_app
-from parcel.agents import LocalContext, candidate, solve
+from parcel.agents import LocalContext, solve
 from parcel.benchmark import EXPECTED
-from parcel.provider import Carrier, ROUTES, SCENARIOS, Ticket, fixtures
+from parcel.provider import ROUTES, SCENARIOS, Carrier, Ticket, fixtures
 from parcel.store import Store
 
 
@@ -27,7 +28,9 @@ def test_all_fixtures_are_resolved_by_evidence():
         assert result["labels"] <= 1
 
 
-@given(st.sampled_from(list(SCENARIOS)), st.sampled_from(list(ROUTES)), st.integers(0, 4))
+@given(
+    st.sampled_from(list(SCENARIOS)), st.sampled_from(list(ROUTES)), st.integers(0, 4)
+)
 def test_webhooks_and_repeated_reads(condition, carrier, repeats):
     sim = Carrier(carrier, condition)
     if sim.labels:
@@ -41,7 +44,7 @@ def test_webhooks_and_repeated_reads(condition, carrier, repeats):
 def test_race_is_idempotent(client):
     k = client.get("/api/state").json()["inbox"][0]["id"]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        runs = list(pool.map(lambda _: client.post("/api/inbox/"+k).json(), range(8)))
+        runs = list(pool.map(lambda _: client.post("/api/inbox/" + k).json(), range(8)))
     assert len(set(r["id"] for r in runs)) == 1
 
 
@@ -62,18 +65,22 @@ def test_retire_verify_and_reteach(client):
     queue = client.get("/api/state").json()["reviews"]
     assert sorted(q["state"] for q in queue) == ["open", "open", "verified", "verified"]
     item = next(q for q in queue if q["state"] == "open")
-    assert client.post("/api/reviews/"+item["id"]+"/close").is_success
+    assert client.post("/api/reviews/" + item["id"] + "/close").is_success
     assert not client.post("/api/twins", json={}).json()["runs"][0]["lesson"]
     for i, tool in enumerate(["shipment", "transaction"], 2):
-        assert client.post("/api/lessons", json={"carrier":"Northstar","tool":tool}).is_success
+        assert client.post(
+            "/api/lessons", json={"carrier": "Northstar", "tool": tool}
+        ).is_success
         path = f"/api/lessons/northstar-v{i}/"
-        status = client.post(path+"approve").status_code
+        status = client.post(path + "approve").status_code
         if tool == "shipment":
             assert status == 409
-            assert client.post(path+"reject").is_success
+            assert client.post(path + "reject").is_success
         else:
             assert status == 200
-    assert client.post("/api/twins", json={}).json()["runs"][1]["lesson"] == "northstar-v3"
+    assert (
+        client.post("/api/twins", json={}).json()["runs"][1]["lesson"] == "northstar-v3"
+    )
 
 
 def test_four_way_comparison(client):
@@ -83,6 +90,13 @@ def test_four_way_comparison(client):
         assert row["n"] == row["correct"] == 120
         assert row["duplicates"] == 0 and row["tokens"] is None
     assert report["metrics"]["shared"]["calls"] < report["metrics"]["none"]["calls"]
+    curve = report["coverage"]
+    assert curve[-1]["calls"] < curve[0]["calls"]
+    assert all(point["correct"] == point["n"] for point in curve)
+    assert [item["state"] for item in client.get("/api/state").json()["library"]] == [
+        "active",
+        "pending",
+    ]
 
 
 def test_state_survives_restart(tmp_path):

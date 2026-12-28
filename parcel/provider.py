@@ -1,16 +1,32 @@
 """A synthetic carrier. Only read() exposes provider evidence to the agents."""
+
 from dataclasses import dataclass
 from random import Random
 from typing import Literal
 
-Scenario = Literal["lost", "failed", "pending", "delayed", "stale", "duplicate",
-                   "race", "unavailable", "changed", "uncertain"]
+Scenario = Literal[
+    "lost",
+    "failed",
+    "pending",
+    "delayed",
+    "stale",
+    "duplicate",
+    "race",
+    "unavailable",
+    "changed",
+    "uncertain",
+]
 SCENARIOS = {
-    "lost": "Purchased · response lost", "failed": "Confirmed failure",
-    "pending": "Still processing", "delayed": "Delayed confirmation",
-    "stale": "Stale shipment view", "duplicate": "Duplicate webhook",
-    "race": "Concurrent requests", "unavailable": "Verification offline",
-    "changed": "Provider changed", "uncertain": "Unconfirmed failure",
+    "lost": "Purchased · response lost",
+    "failed": "Confirmed failure",
+    "pending": "Still processing",
+    "delayed": "Delayed confirmation",
+    "stale": "Stale shipment view",
+    "duplicate": "Duplicate webhook",
+    "race": "Concurrent requests",
+    "unavailable": "Verification offline",
+    "changed": "Provider changed",
+    "uncertain": "Unconfirmed failure",
 }
 MESSAGES = [
     "I paid for a shipping label, but the page timed out. Should I try again?",
@@ -42,7 +58,7 @@ def fixtures():
     pairs = [(s, i) for i in range(len(MESSAGES)) for s in SCENARIOS]
     Random(734).shuffle(pairs)
     for n, (scenario, i) in enumerate(pairs):
-        yield Ticket(f"PP-{2048+n}", list(ROUTES)[i % 3], MESSAGES[i]), scenario
+        yield Ticket(f"PP-{2048 + n}", list(ROUTES)[i % 3], MESSAGES[i]), scenario
 
 
 class Carrier:
@@ -51,8 +67,11 @@ class Carrier:
         self.primary = ROUTES[carrier]
         self.authority = self.primary
         if scenario == "changed":
-            self.authority = {"transaction": "receipt", "receipt": "manifest",
-                              "manifest": "transaction"}[self.primary]
+            self.authority = {
+                "transaction": "receipt",
+                "receipt": "manifest",
+                "manifest": "transaction",
+            }[self.primary]
         self.reads = 0
         self.events = []
         self.labels = set()
@@ -73,7 +92,11 @@ class Carrier:
         if tool != self.authority:
             if self.scenario == "changed" and tool == self.primary:
                 return "deprecated"
-            return "stale" if tool == "shipment" and self.scenario == "stale" else "inconclusive"
+            return (
+                "stale"
+                if tool == "shipment" and self.scenario == "stale"
+                else "inconclusive"
+            )
         self.reads += 1
         if self.scenario == "delayed" and self.reads == 1:
             return "processing"
