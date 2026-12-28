@@ -62,7 +62,7 @@ def solve(ticket: Ticket, provider: Carrier, active, context, mode="verified", a
     step(agent, "Open ticket", ticket.message)
     hit, stats = context.lookup(ticket, active, mode, agent)
     step(agent, "Search context", stats["detail"], sources=stats.get("sources", []))
-    tool = hit["tool"] if hit else stats.get("suggestion")
+    tool = stats.get("suggestion") or (hit["tool"] if hit else None)
     route = list(TOOLS)
     if tool in TOOLS:
         route.remove(tool)
@@ -71,7 +71,7 @@ def solve(ticket: Ticket, provider: Carrier, active, context, mode="verified", a
         step(agent, "Recall lesson", hit["text"], lesson=hit["id"])
     selected, evidence = investigate(provider, route, step)
     action = POLICY.get(evidence, "escalate")
-    reason = evidence.replace("_", " ")
+    # Verification is an additional read beyond the common safety check.
     if mode == "verified" and action == "retry":
         evidence = provider.read(selected)
         step("Verification", "Recheck before purchase", evidence.replace("_", " "))
