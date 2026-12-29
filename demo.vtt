@@ -1,0 +1,74 @@
+WEBVTT
+
+00:00:00.150 --> 00:00:02.950
+You paid for a shipping label.
+The page timed out.
+
+00:00:03.000 --> 00:00:05.200
+Would you risk paying twice?
+
+00:00:07.100 --> 00:00:10.650
+In ParcelPause, two merchants
+send the exact same message.
+
+00:00:10.670 --> 00:00:13.400
+Watch what happens
+when we compare their tickets.
+
+00:00:15.600 --> 00:00:19.950
+On the left, Atlas finds a completed purchase
+and recovers the original label.
+
+00:00:20.150 --> 00:00:25.200
+On the right, Nova checks twice, confirms
+the purchase failed, and retries once.
+
+00:00:25.380 --> 00:00:27.500
+Each shipment has one label.
+
+00:00:29.100 --> 00:00:30.600
+Open the trace.
+
+00:00:30.700 --> 00:00:35.260
+You can see the lesson Atlas recalled,
+and the transaction it actually checked.
+
+00:00:35.450 --> 00:00:40.800
+A specialist reviews each new lesson
+against four test cases
+
+00:00:40.820 --> 00:00:43.200
+before sharing it through Meko.
+
+00:00:43.470 --> 00:00:46.600
+For Northstar, the team learned
+where to look first.
+
+00:00:46.700 --> 00:00:50.000
+The next agent still has to
+verify the purchase.
+
+00:00:50.700 --> 00:00:56.960
+In this live Meko handoff, Nova needed
+one carrier check instead of two.
+
+00:00:57.150 --> 00:00:59.400
+The full request took longer.
+
+00:01:00.100 --> 00:01:04.200
+In a separate simulation,
+teaching all three carriers
+
+00:01:04.220 --> 00:01:07.920
+cut calls by forty-three percent
+across a hundred and twenty tickets.
+
+00:01:08.160 --> 00:01:10.000
+Zero duplicate purchases.
+
+00:01:10.250 --> 00:01:12.250
+The team remembers the check.
+
+00:01:12.350 --> 00:01:14.900
+Each customer gets a fresh decision.
+
