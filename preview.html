@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ParcelPause · Try the twin tickets</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fa;color:#14243a;font:16px/1.5 "Segoe UI",system-ui,sans-serif}header{background:#122337;color:white}nav,main,footer{width:min(1080px,92%);margin:auto}nav,.tools,.row,.inputs{display:flex;align-items:center;justify-content:space-between;gap:17px;flex-wrap:wrap}nav{min-height:78px}nav strong{font-size:23px;letter-spacing:-1px}nav strong::before{content:"Ⅱ";display:inline-block;margin-right:11px;color:#122337;background:#40dfbe;padding:0 9px;border-radius:9px;font-size:21px}a{font-weight:600;color:#026c61;text-underline-offset:4px}nav a{color:#c8eee9;text-decoration:none}h1,h2,h3,p{margin:0}h1{font-size:clamp(33px,4vw,51px);letter-spacing:-.045em;line-height:1.12;margin:10px 0 14px}main{padding:44px 0 22px}.label,small{color:#466177;font:600 13px/1.4 Consolas,monospace;letter-spacing:.06em;text-transform:uppercase}small{color:#006f62}p{color:#465b72}blockquote{font-size:21px;margin:0 0 22px;letter-spacing:-.015em}.tools{margin:29px 0 12px}.lesson{border-left:4px solid #008773;background:#e4f5f1;padding:13px 20px;color:#165c56}.inputs label{cursor:pointer}input{width:18px;height:18px;vertical-align:-3px;accent-color:#04796f}select{font:inherit;padding:10px 16px;background:white;border:1px solid #bdcedb;border-radius:8px;color:inherit;cursor:pointer}article select{width:100%}section{display:grid;grid-template-columns:1fr 1fr;gap:21px;margin:23px 0 20px}article{padding:25px;border:1px solid #d8e1e8;border-radius:17px;background:white;box-shadow:0 3px 6px #1d3d6406}article h2{font-size:21px;letter-spacing:-.03em}article label{display:block;margin:17px 0 7px;color:#48617b;font-size:14px}.result{padding:21px;margin:20px 0 18px;border-radius:13px;background:#eaf8f4;color:#036855;min-height:182px}article+article .result{background:#f1effe;color:#544393}.result p{margin:5px 0 14px}.result h3{font-size:24px;letter-spacing:-.035em}.result b{font-size:14px}summary{cursor:pointer;font-weight:600}ol{padding-left:25px}li{padding:6px 6px}li p{font-size:14px}footer{padding:0 0 32px;font-size:14px;color:#4c6176}#watch{display:none}#watch:target{display:block}video{background:#122337;width:100%;border-radius:14px;aspect-ratio:16/9}#watch h2{margin-bottom:14px}#watch:target~#demo{display:none}
+@media(max-width:750px){section{grid-template-columns:1fr}nav{padding:16px 0;gap:8px}nav strong{width:100%}article{padding:18px}main{padding-top:25px}.result{min-height:auto}.inputs{gap:10px}blockquote{font-size:18px}}
+</style>
+</head>
+<body>
+<header><nav><strong>ParcelPause</strong><div class="row"><a href="#demo">Try tickets</a><a href="#watch">Watch demo</a><a href="https://github.com/Pradhyut21/ParcelPause">GitHub ↗</a></div></nav></header>
+<main>
+<div id="watch">
+<h2>ParcelPause in 75 seconds</h2>
+<video controls playsinline preload="none" aria-label="Narrated ParcelPause demo" src="ParcelPause-Demo.mp4"><track default kind="captions" src="demo.vtt" srclang="en" label="English"></video>
+<p><a href="#demo">Compare two tickets</a> &nbsp; · &nbsp; <a href="https://github.com/Pradhyut21/ParcelPause/releases/download/v1.0.0/ParcelPause-Demo.mp4">Download video</a></p>
+</div>
+<div id="demo">
+<div class="label">ContextCon &nbsp; / &nbsp; Agentic support &nbsp; / &nbsp; Interactive replay</div>
+<h1>Would you buy that label again?</h1>
+<blockquote id="message"></blockquote>
+<p>Choose what actually happened at the carrier. Switch the lesson on or off to see which checks each agent makes.</p>
+<div class="tools"><div class="inputs"><label for="carrier">Carrier</label><select id="carrier"></select></div><div class="inputs"><label><input type="checkbox" id="memory" checked> Use reviewed lesson</label></div></div>
+<p class="lesson" id="lesson"></p><section id="tickets"></section>
+</div>
+</main>
+<footer>These are precomputed runs from the Python simulator. No live Meko calls or real purchases occur here. <a href="https://github.com/Pradhyut21/ParcelPause#run-the-demo">Run the full app</a> for live Meko retrieval, review and benchmarks.</footer>
+<script>
+const demo=/*DEMO*/null;
+const byId=id=>document.getElementById(id);
+const carrier=byId('carrier'),memory=byId('memory');
+byId('message').textContent='“'+demo.message+'”';
+for(const name of Object.keys(demo.data))carrier.add(new Option(name,name));
+const tickets=['Atlas','Nova'].map((agent,i)=>{
+ const card=document.createElement('article');
+ card.innerHTML='<div class="row"><h2>Ticket '+(i?'B':'A')+'</h2><small>'+agent+'</small></div><label for="case'+i+'">Simulated carrier response</label><select id="case'+i+'"></select><div class="result" aria-live="polite"><h3></h3><p></p><b></b></div><details><summary>View decision trace</summary><ol></ol></details>';
+ const select=card.querySelector('select');
+ for(const [id,title] of Object.entries(demo.scenarios))select.add(new Option(title,id));
+ select.value=i?'failed':'lost';
+ byId('tickets').append(card);
+ select.onchange=refresh;
+ return {card,select};
+});
+function refresh(){
+ const record=demo.data[carrier.value];
+ byId('lesson').textContent=memory.checked?record.lesson:'No shared lesson. Both agents start with a shipment lookup and follow the remaining checks in order.';
+ for(const {card,select} of tickets){
+  const run=record.cases[select.value][Number(memory.checked)];
+  card.querySelector('h3').textContent=run.title;
+  card.querySelector('p').textContent=run.message;
+  card.querySelector('b').textContent=run.calls+' provider call'+(run.calls===1?'':'s')+'  ·  '+run.labels+' label'+(run.labels===1?'':'s');
+  card.querySelector('ol').replaceChildren(...run.trace.map(([title,detail])=>{
+    const item=document.createElement('li'),note=document.createElement('p');
+    note.textContent=detail;item.append(title,note);return item;
+  }));
+ }
+}
+carrier.onchange=memory.onchange=refresh;
+window.onhashchange=()=>{if(location.hash!=='#watch')document.querySelector('video').pause()};
+refresh();
+</script>
+</body></html>

@@ -4,6 +4,10 @@
 
 Built for [ContextCon · Challenge 02, Never Solve It Twice](https://www.hackerearth.com/lp/challenges/contextcon). All tickets, merchants, carriers and purchases are synthetic. The project can connect to Meko Cloud for shared knowledge and conversation traces.
 
+[Try the interactive replay](https://pradhyut21.github.io/ParcelPause/) · [Watch the 75-second walkthrough](https://pradhyut21.github.io/ParcelPause/#watch)
+
+The browser preview lets you compare two outcomes, switch carriers and toggle reviewed guidance. It replays 60 precomputed traces from the Python solver. Run `python preview.py` to rebuild `out/index.html` without credentials. The hosted version also includes the release video and captions. For fresh investigations and shared Meko knowledge, use the full app below.
+
 ## Run the demo
 
 From the project directory, with Python 3.11–3.13 and Node.js 22.18+ with npm installed, run
